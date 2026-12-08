@@ -792,6 +792,140 @@ def parse_month(args):
 
 
 # ============================================
+#              YEAR GRID
+# ============================================
+
+def parse_year(args):
+
+    if not args:
+        return date.today().year
+
+    text = " ".join(args).strip()
+
+    if not text:
+        return date.today().year
+
+    if text.lower() in {"this", "current"}:
+        return date.today().year
+
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def month_grid_lines(year, month):
+
+    cal = pycalendar.Calendar(
+        firstweekday=0
+    )
+
+    weeks = cal.monthdayscalendar(
+        year,
+        month
+    )
+
+    weekdays = [
+        "M",
+        "T",
+        "W",
+        "T",
+        "F",
+        "S",
+        "S"
+    ]
+
+    title = datetime(
+        year,
+        month,
+        1
+    ).strftime(
+        "%b"
+    ).upper()
+
+    def week_row(values):
+        cells = []
+
+        for day in values:
+            if day == 0:
+                cells.append("  ")
+            else:
+                cells.append(f"{day:>2}")
+
+        return " ".join(f"{cell:>3}" for cell in cells)
+
+    header = " ".join(f"{day:>3}" for day in weekdays)
+
+    lines = [
+        title.center(len(header)),
+        header
+    ]
+
+    for week in weeks:
+        lines.append(week_row(week))
+
+    return lines
+
+
+def show_year(year):
+
+    month_blocks = [
+        month_grid_lines(year, month)
+        for month in range(1, 13)
+    ]
+
+    block_width = max(
+        len(line)
+        for block in month_blocks
+        for line in block
+    )
+
+    block_lines = []
+
+    for row in range(0, 12, 3):
+        columns = month_blocks[row:row + 3]
+
+        rendered_rows = []
+
+        for idx in range(max(len(block) for block in columns)):
+            cells = []
+
+            for block in columns:
+                if idx < len(block):
+                    cells.append(block[idx].ljust(block_width))
+                else:
+                    cells.append(" " * block_width)
+
+            rendered_rows.append("   ".join(cells))
+
+        block_lines.extend(rendered_rows)
+        block_lines.append("")
+
+    print()
+    print(
+        color(
+            f"{year} YEAR",
+            PINK
+        )
+    )
+    print()
+
+    for line in block_lines:
+        if not line.strip():
+            print()
+            continue
+
+        print(
+            color(
+                line,
+                WHITE
+            )
+        )
+
+    print()
+
+
+# ============================================
 #              DRAW MONTH GRID
 # ============================================
 
@@ -2708,6 +2842,37 @@ def main():
                 " ".join(args[1:]).strip()
             )
 
+        return
+
+    # ----------------------------------------
+    # Year
+    # ----------------------------------------
+
+    if args[0].lower() == "year":
+
+        year = parse_year(args[1:])
+
+        if year is None:
+            print()
+            print(
+                color(
+                    "I couldn't understand that year.",
+                    PINK
+                )
+            )
+            print()
+            print(
+                color(
+                    "Examples:",
+                    CYAN
+                )
+            )
+            print("  cal year")
+            print("  cal year 2027")
+            print()
+            return
+
+        show_year(year)
         return
 
     # ----------------------------------------

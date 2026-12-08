@@ -5,7 +5,8 @@
 function Get-NoteInput {
     param(
         [Parameter(ValueFromRemainingArguments = $true)]
-        [string[]]$InputText
+        [string[]]$InputText,
+        [string]$Prompt = "Note contents"
     )
 
     if ($InputText.Count -gt 0) {
@@ -17,7 +18,19 @@ function Get-NoteInput {
         return ($pipedInput -join [Environment]::NewLine)
     }
 
-    return Read-Host "Note"
+    Write-Host "$Prompt (press Enter on an empty line to finish)" -ForegroundColor DarkGray
+    $lines = [System.Collections.Generic.List[string]]::new()
+
+    while ($true) {
+        $line = Read-Host ">"
+        if ([string]::IsNullOrEmpty($line)) {
+            break
+        }
+
+        $lines.Add($line)
+    }
+
+    return ($lines -join [Environment]::NewLine)
 }
 
 function Invoke-QNote {
@@ -46,18 +59,23 @@ function Invoke-Note {
         [string[]]$InputText
     )
 
-    $noteText = Get-NoteInput @InputText
+    $noteText = Get-NoteInput -InputText $InputText -Prompt "Note contents"
     $fileName = Read-Host "File name"
-    $saveLocation = Read-Host "Save location"
+    $downloadsPath = Join-Path $HOME "Downloads"
+    $saveLocation = Read-Host "Save location (press Enter for $downloadsPath)"
 
     if ([string]::IsNullOrWhiteSpace($fileName)) {
         Write-Host "File name cannot be empty." -ForegroundColor Red
         return
     }
 
-    if ([string]::IsNullOrWhiteSpace($saveLocation)) {
-        Write-Host "Save location cannot be empty." -ForegroundColor Red
+    if ([string]::IsNullOrWhiteSpace($noteText)) {
+        Write-Host "Note contents cannot be empty." -ForegroundColor Red
         return
+    }
+
+    if ([string]::IsNullOrWhiteSpace($saveLocation)) {
+        $saveLocation = $downloadsPath
     }
 
     if (-not [IO.Path]::HasExtension($fileName)) {

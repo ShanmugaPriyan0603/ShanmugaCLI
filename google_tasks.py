@@ -273,14 +273,31 @@ def parse_date(text):
 
 def get_task_lists(service):
 
-    response = service.tasklists().list(
-        maxResults=100
-    ).execute()
+    lists = []
+    page_token = None
 
-    return response.get(
-        "items",
-        []
-    )
+    while True:
+
+        response = service.tasklists().list(
+            maxResults=100,
+            pageToken=page_token
+        ).execute()
+
+        lists.extend(
+            response.get(
+                "items",
+                []
+            )
+        )
+
+        page_token = response.get(
+            "nextPageToken"
+        )
+
+        if not page_token:
+            break
+
+    return lists
 
 
 def get_named_lists(service):
@@ -699,6 +716,107 @@ def show_tasks(
     print()
 
     return filtered
+
+
+def show_all_tasks(service):
+
+    task_lists = get_task_lists(
+        service
+    )
+
+    if not task_lists:
+
+        print(
+            color(
+                "No Google Task lists found.",
+                RED
+            )
+        )
+
+        return []
+
+    all_tasks = []
+
+    for task_list in task_lists:
+
+        tasks = get_tasks(
+            service,
+            task_list["id"],
+            show_completed=False
+        )
+
+        for task in tasks:
+
+            if task.get("status") != "completed":
+
+                all_tasks.append(
+                    (
+                        task_list,
+                        task
+                    )
+                )
+
+    print()
+
+    box_top()
+    box_line(
+        "ALL TASKS",
+        MAGENTA
+    )
+    box_middle()
+
+    if not all_tasks:
+
+        box_line(
+            "No tasks found.",
+            GRAY
+        )
+
+    else:
+
+        for i, (task_list, task) in enumerate(
+            all_tasks,
+            1
+        ):
+
+            task_title = task.get(
+                "title",
+                "(No title)"
+            )
+
+            if task.get(
+                "status"
+            ) == "completed":
+
+                marker = "✓"
+
+            else:
+
+                marker = "○"
+
+            due = format_due(task)
+
+            text = (
+                f"{i}. {marker} {task_title}"
+                f" [{task_list.get('title', '(Untitled list)')}]"
+            )
+
+            if due != "NO DEADLINE":
+                text += f"  [{due}]"
+
+            box_line(
+                text,
+                GREEN if marker == "✓" else WHITE
+            )
+
+    box_bottom()
+
+    print()
+
+    return [
+        task
+        for _, task in all_tasks
+    ]
 
 
 # ============================================
@@ -1594,6 +1712,7 @@ def tasks_help():
         ("tasks", "Open task list"),
         ("tasks my", "Open My Tasks"),
         ("tasks college", "Open College Work"),
+        ("tasks all", "Show tasks from every list"),
         ("tasks add", "Create a task"),
         ("tasks edit", "Edit a task"),
         ("tasks delete", "Delete a task"),
@@ -1693,6 +1812,14 @@ def main():
     if command == "deletelist":
 
         delete_task_list(
+            service
+        )
+
+        return
+
+    if command == "all":
+
+        show_all_tasks(
             service
         )
 

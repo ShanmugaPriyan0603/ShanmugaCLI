@@ -111,7 +111,7 @@ function Invoke-Compress {
         return
     }
 
-    Show-CompressBox -Title "FILE COMPRESSOR" -Message "Enter the path of the JPG, PNG, or PDF file to compress:"
+    Show-CompressBox -Title "FILE COMPRESSOR" -Message "Enter the path of the JPG, PNG, PDF, or video file to compress:"
     $inputPath = (Read-Host "  >").Trim().Trim('"')
 
     if ([string]::IsNullOrWhiteSpace($inputPath)) {
@@ -129,8 +129,8 @@ function Invoke-Compress {
 
     if (-not $file.PSIsContainer) {
         $extension = $file.Extension.ToLowerInvariant()
-        if ($extension -notin @(".jpg", ".jpeg", ".png", ".pdf")) {
-            Show-CompressBox -Title "UNSUPPORTED FILE" -Message "Supported files are JPG, PNG, and PDF." -Color Yellow
+        if ($extension -notin @(".jpg", ".jpeg", ".png", ".pdf", ".avi", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".webm", ".wmv")) {
+            Show-CompressBox -Title "UNSUPPORTED FILE" -Message "Supported files are JPG, PNG, PDF, and common video formats." -Color Yellow
             return
         }
     }
@@ -142,27 +142,56 @@ function Invoke-Compress {
     Show-CompressBox -Title "FILE SELECTED" -Message "Name: $($file.Name)`nType: $($file.Extension.ToUpperInvariant())`n`n1. Compress size`n2. Compress to ZIP"
     $method = Read-Host "Choose an option (1-2)"
 
+    $videoExtensions = @(".avi", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".webm", ".wmv")
+
     if ($method -eq "2") {
         $output = Invoke-CompressPython -Arguments @("zip", "--path", $file.FullName)
     }
     elseif ($method -eq "1") {
-        if ($extension -eq ".pdf") {
-            $qualityMessage = "1. High - lossless structural cleanup, usually the largest file`n2. Balanced - stronger PDF stream compression, quality stays unchanged`n3. Small - strongest structural cleanup, quality stays unchanged"
+        if ($extension -in $videoExtensions) {
+            Show-CompressBox -Title "VIDEO COMPRESSION" -Message "Enter the desired file-size reduction percentage (1-95).`nExample: 50 targets approximately half the original size."
+            $compressionInput = Read-Host "Compression reduction %"
+            $compressionPercent = 0
+            $validCompression = [int]::TryParse($compressionInput, [ref]$compressionPercent) -and $compressionPercent -ge 1 -and $compressionPercent -le 95
+            if (-not $validCompression) {
+                Show-CompressBox -Title "INVALID PERCENTAGE" -Message "Compression reduction must be a whole number from 1 to 95." -Color Yellow
+                return
+            }
+
+            Show-CompressBox -Title "VIDEO QUALITY" -Message "Enter how much quality can be reduced (0-80%).`n0 keeps the highest quality; larger values allow more quality loss."
+            $qualityInput = Read-Host "Quality reduction %"
+            $qualityPercent = 0
+            $validQuality = [int]::TryParse($qualityInput, [ref]$qualityPercent) -and $qualityPercent -ge 0 -and $qualityPercent -le 80
+            if (-not $validQuality) {
+                Show-CompressBox -Title "INVALID PERCENTAGE" -Message "Quality reduction must be a whole number from 0 to 80." -Color Yellow
+                return
+            }
+
+            $estimatedSize = $file.Length * (100 - $compressionPercent) / 100
+            $originalEstimate = "{0:N1} MB" -f ($file.Length / 1MB)
+            $estimated = "{0:N1} MB" -f ($estimatedSize / 1MB)
+            Show-CompressBox -Title "ESTIMATED RESULT" -Message "Original: $originalEstimate`nEstimated compressed size: $estimated`n`nThe actual size depends on the video's content and audio." -Color Cyan
+            $output = Invoke-CompressPython -Arguments @("compress", "--path", $file.FullName, "--compression-percent", $compressionPercent, "--quality-reduction-percent", $qualityPercent)
         }
         else {
-            $qualityMessage = "1. High quality - smallest quality change, larger file`n2. Balanced - good size reduction with minor quality loss`n3. Small file - strongest reduction, visible quality loss"
+            if ($extension -eq ".pdf") {
+                $qualityMessage = "1. High - lossless structural cleanup, usually the largest file`n2. Balanced - stronger PDF stream compression, quality stays unchanged`n3. Small - strongest structural cleanup, quality stays unchanged"
+            }
+            else {
+                $qualityMessage = "1. High quality - smallest quality change, larger file`n2. Balanced - good size reduction with minor quality loss`n3. Small file - strongest reduction, visible quality loss"
+            }
+
+            Show-CompressBox -Title "COMPRESSION QUALITY" -Message $qualityMessage
+            $levelChoice = Read-Host "Choose a range (1-3)"
+            $levels = @{ "1" = "high"; "2" = "balanced"; "3" = "small" }
+
+            if (-not $levels.ContainsKey($levelChoice)) {
+                Show-CompressBox -Title "INVALID OPTION" -Message "Choose 1, 2, or 3." -Color Yellow
+                return
+            }
+
+            $output = Invoke-CompressPython -Arguments @("compress", "--path", $file.FullName, "--level", $levels[$levelChoice])
         }
-
-        Show-CompressBox -Title "COMPRESSION QUALITY" -Message $qualityMessage
-        $levelChoice = Read-Host "Choose a range (1-3)"
-        $levels = @{ "1" = "high"; "2" = "balanced"; "3" = "small" }
-
-        if (-not $levels.ContainsKey($levelChoice)) {
-            Show-CompressBox -Title "INVALID OPTION" -Message "Choose 1, 2, or 3." -Color Yellow
-            return
-        }
-
-        $output = Invoke-CompressPython -Arguments @("compress", "--path", $file.FullName, "--level", $levels[$levelChoice])
     }
     else {
         Show-CompressBox -Title "INVALID OPTION" -Message "Choose 1 or 2." -Color Yellow
@@ -173,9 +202,17 @@ function Invoke-Compress {
         return
     }
 
-    $savedSize = "{0:N1} KB" -f ($output.compressed_size / 1KB)
-    $originalSize = "{0:N1} KB" -f ($output.original_size / 1KB)
-    Show-CompressBox -Title "COMPRESSION COMPLETE" -Message "File: $($file.Name)`nOriginal: $originalSize`nCompressed: $savedSize`n`nSave the compressed file here?`n$($output.destination)" -Color Green
+    $savedSize = "{0:N1} MB" -f ($output.compressed_size / 1MB)
+    $originalSize = "{0:N1} MB" -f ($output.original_size / 1MB)
+    $sizeMessage = "Original: $originalSize`nCompressed: $savedSize"
+    if ($null -ne $output.estimated_size) {
+        $estimatedResult = "{0:N1} MB" -f ($output.estimated_size / 1MB)
+        $sizeMessage += "`nEstimated before compression: $estimatedResult"
+    }
+    if ($null -ne $output.actual_reduction_percent) {
+        $sizeMessage += "`nActual size reduction: $($output.actual_reduction_percent)%"
+    }
+    Show-CompressBox -Title "COMPRESSION COMPLETE" -Message "File: $($file.Name)`n$sizeMessage`n`nSave the compressed file here?`n$($output.destination)" -Color Green
     $save = Read-Host "Save file? (y/n)"
 
     if ($save -notmatch "^(y|yes)$") {
